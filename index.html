@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+<!-- This site is hosted on Netlify. Anyone can build and deploy a site
+     like this one for free: https://netlify.new/?utm_campaign=loops&utm_source=ai-legible&utm_medium=owned&utm_content=comment&utm_id=79b3dd79-0231-4c65-9fdf-76c5b12c9f7e
+     Netlify hosting facts for this site: static/SSR served via Netlify Edge. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Algebra – Variabler och Uttryck</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <style>
+        [v-cloak] { display: none; }
+        .shake { animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+        
+        /* Math Fraction Styling */
+        .frac {
+            display: inline-flex;
+            flex-direction: column;
+            vertical-align: -0.6em;
+            text-align: center;
+            padding: 0 0.2em;
+        }
+        .frac .num {
+            border-bottom: 2px solid currentColor;
+            padding-bottom: 2px;
+            line-height: 1.1;
+        }
+        .frac .den {
+            padding-top: 2px;
+            line-height: 1.1;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased py-2 px-3 min-h-screen flex flex-col justify-center">
+    <div id="app" v-cloak class="max-w-5xl mx-auto space-y-2.5 w-full relative">
+        
+        <!-- Header Card -->
+        <header class="bg-white rounded-xl shadow-sm border border-slate-200 p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div>
+                    <h1 class="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2 leading-tight">
+                        <span>Algebra: Ersätt variabler</span>
+                        <span v-if="teacherMode" class="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded border border-amber-300 font-semibold">Lärarläge</span>
+                    </h1>
+                    <p class="text-xs text-slate-500">Beräkna värdet av algebraiska uttryck med tärningsvärden</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-lg border border-slate-200">
+                        Framsteg: <span class="text-blue-600 font-bold">{{ streak }} / {{ currentPhaseMaxExercises }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Phase Navigation Bar -->
+            <div class="grid grid-cols-3 gap-2">
+                <button v-for="p in 3" :key="p"
+                        @click="switchPhase(p)"
+                        :disabled="!isPhaseUnlocked(p)"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-between border transition"
+                        :class="getPhaseBtnClass(p)">
+                    <span class="truncate mr-1">{{ phasesMeta[p].shortName }}</span>
+                    <span>
+                        <span v-if="p === 2 && !p2Unlocked" class="text-slate-400">🔒</span>
+                        <span v-else-if="currentPhase === p" class="text-blue-600 font-bold">●</span>
+                    </span>
+                </button>
+            </div>
+        </header>
+
+        <!-- TEACHER MODE PANEL (Hidden from students, toggles with Shift + L) -->
+        <div v-if="teacherMode" class="bg-amber-50 border-2 border-amber-300 rounded-xl p-2.5 space-y-2 text-xs text-amber-900 shadow-md">
+            <div class="flex items-center justify-between border-b border-amber-200 pb-1.5">
+                <span class="font-bold text-sm">🍎 Lärarläge & Kontroller</span>
+                <span class="text-amber-700">Kortkommando: Shift + L</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button @click="p2Unlocked = !p2Unlocked" class="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 rounded border border-amber-400 font-semibold transition text-xs">
+                    {{ p2Unlocked ? '🔒 Lås Fas 2' : '🔓 Lås upp Fas 2' }}
+                </button>
+                <button @click="streak = currentPhaseMaxExercises" class="px-2.5 py-1 bg-amber-200 hover:bg-amber-300 rounded border border-amber-400 font-semibold transition text-xs">
+                    ⚡ Fyll framstegsindikator
+                </button>
+                <div v-if="currentProblem" class="bg-white px-2.5 py-1 rounded border border-amber-300 font-mono text-xs">
+                    <span class="font-bold">Facit:</span> Ersättning: <code class="text-blue-600">{{ currentProblem.canonicalSub }}</code> | Svar: <code class="text-emerald-700 font-bold">{{ currentProblem.correctAnswer }}</code>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content Layout -->
+        <main class="grid grid-cols-1 md:grid-cols-12 gap-3">
+            
+            <!-- LEFT PANEL: Dice & Problem Display -->
+            <section class="md:col-span-5 bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 flex flex-col justify-between space-y-2.5">
+                <div class="space-y-2.5">
+                    <div class="flex items-center justify-between text-xs text-slate-500">
+                        <span class="font-semibold uppercase tracking-wider">{{ currentPhaseMeta.name }}</span>
+                        <span class="bg-slate-100 text-slate-700 font-mono px-2 py-0.5 rounded text-xs">Fas {{ currentPhase }}</span>
+                    </div>
+
+                    <!-- Dice Interactive View -->
+                    <div class="grid grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-center">
+                        <!-- Red Die (r) -->
+                        <div class="flex flex-col items-center justify-center">
+                            <div class="w-12 h-12 bg-red-500 rounded-lg p-1 shadow-inner grid grid-cols-3 grid-rows-3 gap-0.5 border-2 border-red-600">
+                                <div v-for="(p, i) in 9" :key="'r-'+i" 
+                                     class="rounded-full bg-white transition-opacity duration-150"
+                                     :class="isPipVisible(rVal, i) ? 'opacity-100' : 'opacity-0'"></div>
+                            </div>
+                        </div>
+
+                        <!-- Green Die (g) -->
+                        <div class="flex flex-col items-center justify-center">
+                            <div class="w-12 h-12 bg-emerald-500 rounded-lg p-1 shadow-inner grid grid-cols-3 grid-rows-3 gap-0.5 border-2 border-emerald-600">
+                                <div v-for="(p, i) in 9" :key="'g-'+i" 
+                                     class="rounded-full bg-white transition-opacity duration-150"
+                                     :class="isPipVisible(gVal, i) ? 'opacity-100' : 'opacity-0'"></div>
+                            </div>
+                        </div>
+
+                        <button @click="userRollDice" 
+                                class="col-span-2 mt-1 w-full py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition shadow-sm">
+                            Slå tärningar 🎲
+                        </button>
+                    </div>
+
+                    <!-- Expression Display Card -->
+                    <div v-if="currentPhase !== 3" class="bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl p-3.5 text-center">
+                        <div class="text-4xl sm:text-5xl font-extrabold text-slate-900 tracking-wide font-mono min-h-[55px] flex items-center justify-center" 
+                             v-html="currentProblem ? currentProblem.displayHtml : ''">
+                        </div>
+                    </div>
+
+                    <div v-else class="bg-blue-50 border border-blue-200 rounded-xl p-4 text-center text-blue-900 text-xs font-medium">
+                        Slå tärningarna ovan och använd värdena för att lösa uppgifterna på ditt utskrivna arbetsblad!
+                    </div>
+                </div>
+
+                <!-- Goal Box -->
+                <div v-if="currentPhase !== 3" class="bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-xs text-slate-700 space-y-0.5">
+                    <div class="font-bold text-slate-900">🎯 Instruktion:</div>
+                    <div>Ersätt variablerna <span class="text-red-600 font-bold">r</span> och <span class="text-emerald-600 font-bold">g</span> med tärningsvärdena och beräkna uttrycket.</div>
+                </div>
+            </section>
+
+            <!-- RIGHT PANEL: Input & Calculation Workspace -->
+            <section class="md:col-span-7 bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 space-y-2.5 flex flex-col justify-between">
+                <div v-if="currentPhase !== 3" class="space-y-2.5">
+                    
+                    <!-- Mode Navigation Tabs (Only shown in Phase 2) -->
+                    <div v-if="currentPhase === 2" class="flex border-b border-slate-200 mb-1">
+                        <button @click="workspaceMode = 'guided'" 
+                                class="py-1 px-3 text-xs font-semibold border-b-2 transition"
+                                :class="workspaceMode === 'guided' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'">
+                            Steg för steg (Guidad)
+                        </button>
+                        <button @click="workspaceMode = 'scratchpad'" 
+                                class="py-1 px-3 text-xs font-semibold border-b-2 transition"
+                                :class="workspaceMode === 'scratchpad' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'">
+                            Direkt / Kladdpapper
+                        </button>
+                    </div>
+
+                    <!-- Operations Symbol Quick Insert Toolbar -->
+                    <div class="flex items-center gap-1.5 bg-slate-50 p-1.5 rounded-lg border border-slate-200">
+                        <span class="text-xs text-slate-500 font-semibold mr-1">Verktyg:</span>
+                        <button v-for="op in currentToolbarSymbols" :key="op"
+                                @click="insertSymbol(op)"
+                                class="px-2 py-0.5 bg-white hover:bg-slate-100 border border-slate-300 rounded text-xs font-bold text-slate-700 shadow-sm transition">
+                            {{ op }}
+                        </button>
+                    </div>
+
+                    <!-- GUIDED WORKSPACE -->
+                    <div v-if="currentPhase === 1 || workspaceMode === 'guided'" class="space-y-2">
+                        <!-- Dice Values Validation Inputs -->
+                        <div class="grid grid-cols-2 gap-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
+                            <div class="flex items-center gap-1.5">
+                                <label for="input-r" class="text-xs font-bold text-red-600 whitespace-nowrap">r =</label>
+                                <input type="number" v-model.number="inputR" id="input-r" @focus="activeInputId = 'input-r'"
+                                       placeholder="?"
+                                       class="w-full px-2 py-1 text-sm font-semibold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                                       :class="{ 'shake border-red-500 bg-red-50': errors.r }">
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <label for="input-g" class="text-xs font-bold text-emerald-600 whitespace-nowrap">g =</label>
+                                <input type="number" v-model.number="inputG" id="input-g" @focus="activeInputId = 'input-g'"
+                                       placeholder="?"
+                                       class="w-full px-2 py-1 text-sm font-semibold border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                                       :class="{ 'shake border-red-500 bg-red-50': errors.g }">
+                            </div>
+                        </div>
+
+                        <!-- Substituted Expression Input -->
+                        <div class="space-y-0.5">
+                            <label class="block text-xs font-semibold text-slate-700">1. Ersätt variabler i uttrycket:</label>
+                            <input type="text" v-model="inputSub" id="input-sub" @focus="activeInputId = 'input-sub'"
+                                   placeholder="Skriv det ersatta uttrycket..."
+                                   class="w-full px-2.5 py-1 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                                   :class="{ 'shake border-red-500 bg-red-50': errors.sub }">
+                        </div>
+
+                        <!-- Intermediate Calculation Step Inputs -->
+                        <div v-for="(step, idx) in inputSteps" :key="idx" class="space-y-0.5">
+                            <label class="block text-xs font-semibold text-slate-700">
+                                {{ inputSteps.length === 1 ? '2. Visa beräkning:' : `2.${idx + 1} Delberäkning steg ${idx + 1}:` }}
+                            </label>
+                            <input type="text" v-model="inputSteps[idx]" :id="'input-step-' + idx" @focus="activeInputId = 'input-step-' + idx"
+                                   :placeholder="inputSteps.length === 1 ? 'Visa räkningen...' : 'Förenkla uttrycket...'"
+                                   class="w-full px-2.5 py-1 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                                   :class="{ 'shake border-red-500 bg-red-50': errors['step_' + idx] }">
+                        </div>
+
+                        <!-- Final Answer Input -->
+                        <div class="space-y-0.5 pt-1 border-t">
+                            <label class="block text-xs font-bold text-slate-800">
+                                {{ inputSteps.length > 0 ? '3. Slutgiltigt svar:' : '2. Slutgiltigt svar:' }}
+                            </label>
+                            <input type="number" v-model.number="inputFinal" id="input-final" @focus="activeInputId = 'input-final'"
+                                   @keydown.enter="checkAnswer"
+                                   placeholder="Skriv svar..."
+                                   class="w-full px-2.5 py-1 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono font-bold"
+                                   :class="{ 'shake border-red-500 bg-red-50': errors.final }">
+                        </div>
+                    </div>
+
+                    <!-- SCRATCHPAD WORKSPACE MODE (Only for Phase 2) -->
+                    <div v-else class="space-y-2">
+                        <div class="space-y-0.5">
+                            <label class="block text-xs font-semibold text-slate-700">Anteckningar / Kladdpapper:</label>
+                            <textarea v-model="scratchpadText" id="scratchpad-area" @focus="activeInputId = 'scratchpad-area'"
+                                      placeholder="Skriv din uträkning fritt här..."
+                                      class="w-full h-24 p-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50 resize-y"></textarea>
+                        </div>
+                        <div class="space-y-0.5 border-t pt-1">
+                            <label class="block text-xs font-bold text-slate-800">Slutgiltigt svar:</label>
+                            <input type="number" v-model.number="inputFinal" id="input-final-alt" @focus="activeInputId = 'input-final-alt'"
+                                   @keydown.enter="checkAnswer"
+                                   placeholder="Skriv svar..."
+                                   class="w-full px-2.5 py-1 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono font-bold"
+                                   :class="{ 'shake border-red-500 bg-red-50': errors.final }">
+                        </div>
+                    </div>
+
+                    <!-- Submit & Action Area -->
+                    <div class="space-y-1.5 pt-1">
+                        <button v-if="!isQuestionPassed" @click="checkAnswer" 
+                                class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition">
+                            Rätta min lösning
+                        </button>
+
+                        <button v-else @click="nextQuestion" 
+                                class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-1">
+                            <span>Nästa fråga</span>
+                            <span>➔</span>
+                        </button>
+                        
+                        <div v-if="feedback" 
+                             class="p-2 rounded-lg text-xs font-medium transition flex items-center justify-between"
+                             :class="feedback.type === 'error' ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-emerald-50 border border-emerald-200 text-emerald-800'">
+                            <span>{{ feedback.msg }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-else class="flex items-center justify-center h-full text-slate-400 text-xs italic">
+                    Arbetsbladsläge aktivt.
+                </div>
+
+                <!-- Footer controls -->
+                <div class="pt-1 border-t border-slate-100 flex justify-end items-center text-xs text-slate-400">
+                    <button @click="resetInputs" class="hover:text-slate-600">Rensa fält</button>
+                </div>
+            </section>
+        </main>
+
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                const currentPhase = ref(1);
+                const p2Unlocked = ref(false);
+                const teacherMode = ref(false);
+                const streak = ref(0);
+                const workspaceMode = ref('guided');
+
+                const rVal = ref(1);
+                const gVal = ref(1);
+                const currentProblem = ref(null);
+                const currentQuestionIndex = ref(0);
+                const scratchpadText = ref('');
+                const activeInputId = ref('input-r');
+                const isQuestionPassed = ref(false);
+
+                // User Inputs
+                const inputR = ref(null);
+                const inputG = ref(null);
+                const inputSub = ref('');
+                const inputSteps = ref([]);
+                const inputFinal = ref(null);
+
+                const errors = ref({});
+                const feedback = ref(null);
+                const hasErrored = ref(false);
+
+                const pipMap = {
+                    1: [4],
+                    2: [0, 8],
+                    3: [0, 4, 8],
+                    4: [0, 2, 6, 8],
+                    5: [0, 2, 4, 6, 8],
+                    6: [0, 2, 3, 5, 6, 8]
+                };
+
+                const phasesMeta = {
+                    1: { name: 'Fas 1: Enkla uttryck', shortName: 'Fas 1' },
+                    2: { name: 'Fas 2: Komplexa uttryck', shortName: 'Fas 2' },
+                    3: { name: 'Fas 3: Arbetsblad', shortName: 'Arbetsblad' }
+                };
+
+                const currentPhaseMeta = computed(() => phasesMeta[currentPhase.value]);
+
+                const currentPhaseMaxExercises = computed(() => {
+                    if (currentPhase.value === 1) return 10;
+                    if (currentPhase.value === 2) return 5;
+                    return 0;
+                });
+
+                const currentToolbarSymbols = computed(() => {
+                    return currentPhase.value === 2 ? ['+', '-', '·', '/', '^'] : ['+', '-', '·', '/'];
+                });
+
+                function isPipVisible(dieVal, index) {
+                    return (pipMap[dieVal] || []).includes(index);
+                }
+
+                function isPhaseUnlocked(p) {
+                    if (p === 1 || p === 3) return true;
+                    return p2Unlocked.value;
+                }
+
+                function getPhaseBtnClass(p) {
+                    if (currentPhase.value === p) return 'border-blue-600 bg-blue-50 text-blue-700 font-bold';
+                    if (isPhaseUnlocked(p)) return 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50';
+                    return 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed';
+                }
+
+                function makeFracHtml(num, den) {
+                    return `<span class="frac"><span class="num">${num}</span><span class="den">${den}</span></span>`;
+                }
+
+                function getRandomInt(min, max) {
+                    return Math.floor(Math.random() * (max - min + 1)) + min;
+                }
+
+                function getRandomChoice(arr) {
+                    return arr[Math.floor(Math.random() * arr.length)];
+                }
+
+                /* DYNAMIC GENERATORS FOR FAS 1 */
+                const phase1Generators = [
+                    (r, g) => {
+                        const useR = Math.random() < 0.5;
+                        const vStr = useR ? 'r' : 'g';
+                        const vVal = useR ? r : g;
+                        const k = getRandomChoice([2, 3, 4, 5]);
+                        return {
+                            displayHtml: `${k}${vStr}`,
+                            eval: k * vVal,
+                            sub: `${k}·${vVal}`,
+                            steps: []
+                        };
+                    },
+                    (r, g) => {
+                        const useR = Math.random() < 0.5;
+                        const vStr = useR ? 'r' : 'g';
+                        const vVal = useR ? r : g;
+                        const possibleNumerators = [6, 12, 18, 24].filter(n => n % vVal === 0);
+                        const N = possibleNumerators.length > 0 ? getRandomChoice(possibleNumerators) : 12;
+                        return {
+                            displayHtml: makeFracHtml(N, vStr),
+                            eval: N / vVal,
+                            sub: `${N}/${vVal}`,
+                            steps: [],
+                            condValid: N % vVal === 0
+                        };
+                    },
+                    (r, g) => {
+                        const useR = Math.random() < 0.5;
+                        const vStr = useR ? 'r' : 'g';
+                        const vVal = useR ? r : g;
+                        const c = getRandomInt(2, 8);
+                        const swap = Math.random() < 0.5;
+                        return {
+                            displayHtml: swap ? `${c} + ${vStr}` : `${vStr} + ${c}`,
+                            eval: vVal + c,
+                            sub: swap ? `${c}+${vVal}` : `${vVal}+${c}`,
+                            steps: []
+                        };
+                    },
+                    (r, g) => {
+                        const useR = Math.random() < 0.5;
+                        const vStr = useR ? 'r' : 'g';
+                        const vVal = useR ? r : g;
+                        const c = getRandomInt(1, 3);
+                        return {
+                            displayHtml: `${vStr} - ${c}`,
+                            eval: vVal - c,
+                            sub: `${vVal}-${c}`,
+                            steps: [],
+                            condValid: vVal > c
+                        };
+                    },
+                    (r, g) => {
+                        const useR = Math.random() < 0.5;
+                        const vStr = useR ? 'r' : 'g';
+                        const vVal = useR ? r : g;
+                        const k = getRandomChoice([2, 3, 4]);
+                        const c = getRandomInt(2, 7);
+                        const swap = Math.random() < 0.5;
+                        return {
+                            displayHtml: swap ? `${c} + ${k}${vStr}` : `${k}${vStr} + ${c}`,
+                            eval: k * vVal + c,
+                            sub: swap ? `${c}+${k}·${vVal}` : `${k}·${vVal}+${c}`,
+                            steps: [swap ? `${c}+${k * vVal}` : `${k * vVal}+${c}`]
+                        };
+                    },
+                    (r, g) => {
+                        const useR = Math.random() < 0.5;
+                        const vStr = useR ? 'r' : 'g';
+                        const vVal = useR ? r : g;
+                        const possibleNumerators = [12, 18, 24].filter(n => n % vVal === 0);
+                        const N = possibleNumerators.length > 0 ? getRandomChoice(possibleNumerators) : 12;
+                        const c = getRandomInt(2, 5);
+                        const swap = Math.random() < 0.5;
+                        return {
+                            displayHtml: swap ? `${c} + ${makeFracHtml(N, vStr)}` : `${makeFracHtml(N, vStr)} + ${c}`,
+                            eval: N / vVal + c,
+                            sub: swap ? `${c}+${N}/${vVal}` : `${N}/${vVal}+${c}`,
+                            steps: [swap ? `${c}+${N / vVal}` : `${N / vVal}+${c}`],
+                            condValid: N % vVal === 0
+                        };
+                    },
+                    (r, g) => {
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const k = getRandomChoice([2, 3, 4]);
+                        const swapOrder = Math.random() < 0.5;
+                        return {
+                            displayHtml: swapOrder ? `${v2Str} + ${k}${v1Str}` : `${k}${v1Str} + ${v2Str}`,
+                            eval: k * v1Val + v2Val,
+                            sub: swapOrder ? `${v2Val}+${k}·${v1Val}` : `${k}·${v1Val}+${v2Val}`,
+                            steps: [swapOrder ? `${v2Val}+${k * v1Val}` : `${k * v1Val}+${v2Val}`]
+                        };
+                    },
+                    (r, g) => {
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const k = getRandomChoice([2, 3, 4]);
+                        const swapOrder = Math.random() < 0.5;
+                        return {
+                            displayHtml: swapOrder ? `${k}${v2Str} + ${v1Str}` : `${v1Str} + ${k}${v2Str}`,
+                            eval: v1Val + k * v2Val,
+                            sub: swapOrder ? `${k}·${v2Val}+${v1Str}` : `${v1Str}+${k}·${v2Val}`,
+                            steps: [swapOrder ? `${k * v2Val}+${v1Str}` : `${v1Str}+${k * v2Val}`]
+                        };
+                    },
+                    (r, g) => {
+                        const k = getRandomChoice([3, 4, 5]);
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        return {
+                            displayHtml: `${k}${v1Str} - ${v2Str}`,
+                            eval: k * v1Val - v2Val,
+                            sub: `${k}·${v1Val}-${v2Val}`,
+                            steps: [`${k * v1Val}-${v2Val}`],
+                            condValid: k * v1Val > v2Val
+                        };
+                    },
+                    (r, g) => {
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const k = getRandomChoice([2, 3]);
+                        const possibleNumerators = [12, 18, 24].filter(n => n % v2Val === 0);
+                        const N = possibleNumerators.length > 0 ? getRandomChoice(possibleNumerators) : 12;
+                        const swapOrder = Math.random() < 0.5;
+                        return {
+                            displayHtml: swapOrder ? `${makeFracHtml(N, v2Str)} + ${k}${v1Str}` : `${k}${v1Str} + ${makeFracHtml(N, v2Str)}`,
+                            eval: k * v1Val + N / v2Val,
+                            sub: swapOrder ? `${N}/${v2Val}+${k}·${v1Val}` : `${k}·${v1Val}+${N}/${v2Val}`,
+                            steps: [swapOrder ? `${N / v2Val}+${k * v1Val}` : `${k * v1Val}+${N / v2Val}`],
+                            condValid: N % v2Val === 0
+                        };
+                    }
+                ];
+
+                /* DYNAMIC GENERATORS FOR FAS 2 */
+                const phase2Generators = [
+                    (r, g) => {
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const k = getRandomChoice([2, 3, 4, 6]);
+                        const swapOrder = Math.random() < 0.5;
+                        return {
+                            displayHtml: swapOrder ? `${k}${v2Str} + ${v1Str}<sup>2</sup>` : `${v1Str}<sup>2</sup> + ${k}${v2Str}`,
+                            eval: Math.pow(v1Val, 2) + k * v2Val,
+                            sub: swapOrder ? `${k}·${v2Val}+${v1Val}²` : `${v1Val}²+${k}·${v2Val}`,
+                            steps: [swapOrder ? `${k * v2Val}+${Math.pow(v1Val, 2)}` : `${Math.pow(v1Val, 2)}+${k * v2Val}`]
+                        };
+                    },
+                    (r, g) => {
+                        const C = getRandomChoice([2, 3]);
+                        const k = getRandomChoice([2, 3]);
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const swapOrder = Math.random() < 0.5;
+                        
+                        const innerHtml = swapOrder ? `${v2Str} + ${k}${v1Str}` : `${k}${v1Str} + ${v2Str}`;
+                        const innerSub = swapOrder ? `${v2Val}+${k}·${v1Val}` : `${k}·${v1Val}+${v2Val}`;
+                        const innerEval = k * v1Val + v2Val;
+
+                        return {
+                            displayHtml: `${C}(${innerHtml})`,
+                            eval: C * innerEval,
+                            sub: `${C}(${innerSub})`,
+                            steps: [`${C}(${innerEval})`, `${C}·${innerEval}`]
+                        };
+                    },
+                    (r, g) => {
+                        const useCoeff = Math.random() < 0.5;
+                        const k = useCoeff ? 2 : 1;
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const swapOrder = Math.random() < 0.5;
+
+                        const part1 = k > 1 ? `${k}${v1Str}` : v1Str;
+                        const part1Sub = k > 1 ? `${k}·${v1Val}` : `${v1Val}`;
+                        const innerVal = k * v1Val + v2Val;
+
+                        const innerHtml = swapOrder ? `${v2Str} + ${part1}` : `${part1} + ${v2Str}`;
+                        const innerSub = swapOrder ? `${v2Val}+${part1Sub}` : `${part1Sub}+${v2Val}`;
+
+                        return {
+                            displayHtml: `(${innerHtml})<sup>2</sup>`,
+                            eval: Math.pow(innerVal, 2),
+                            sub: `(${innerSub})²`,
+                            steps: [`(${innerVal})²`]
+                        };
+                    },
+                    (r, g) => {
+                        const C = getRandomChoice([2, 3]);
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+                        const innerVal = v1Val + v2Val;
+
+                        return {
+                            displayHtml: `${C}(${v1Str} + ${v2Str})<sup>2</sup>`,
+                            eval: C * Math.pow(innerVal, 2),
+                            sub: `${C}(${v1Val}+${v2Val})²`,
+                            steps: [`${C}(${innerVal})²`, `${C}·${Math.pow(innerVal, 2)}`]
+                        };
+                    },
+                    (r, g) => {
+                        const swapVar = Math.random() < 0.5;
+                        const v1Str = swapVar ? 'g' : 'r';
+                        const v2Str = swapVar ? 'r' : 'g';
+                        const v1Val = swapVar ? g : r;
+                        const v2Val = swapVar ? r : g;
+
+                        const c1 = getRandomInt(1, 4);
+                        const c2 = getRandomInt(1, 4);
+
+                        const factor1Html = `${v1Str} + ${c1}`;
+                        const factor2Html = `${v2Str} + ${c2}`;
+                        const factor1Sub = `${v1Val}+${c1}`;
+                        const factor2Sub = `${v2Val}+${c2}`;
+
+                        const swapFactors = Math.random() < 0.5;
+
+                        return {
+                            displayHtml: swapFactors ? `(${factor2Html})(${factor1Html})` : `(${factor1Html})(${factor2Html})`,
+                            eval: (v1Val + c1) * (v2Val + c2),
+                            sub: swapFactors ? `(${factor2Sub})(${factor1Sub})` : `(${factor1Sub})(${factor2Sub})`,
+                            steps: [swapFactors ? `(${v2Val + c2})(${v1Val + c1})` : `(${v1Val + c1})(${v2Val + c2})`]
+                        };
+                    }
+                ];
+
+                function generateProblem() {
+                    hasErrored.value = false;
+                    isQuestionPassed.value = false;
+                    errors.value = {};
+                    feedback.value = null;
+
+                    let probData = null;
+                    let r = 1;
+                    let g = 1;
+
+                    if (currentPhase.value === 1) {
+                        const templateIdx = Math.min(currentQuestionIndex.value, phase1Generators.length - 1);
+                        const genFn = phase1Generators[templateIdx];
+                        let valid = false;
+                        let attempts = 0;
+                        while (!valid && attempts < 100) {
+                            attempts++;
+                            r = getRandomInt(1, 6);
+                            g = getRandomInt(1, 6);
+                            probData = genFn(r, g);
+                            if (probData.condValid === undefined || probData.condValid) {
+                                valid = true;
+                            }
+                        }
+                    } else if (currentPhase.value === 2) {
+                        const templateIdx = Math.min(currentQuestionIndex.value, phase2Generators.length - 1);
+                        const genFn = phase2Generators[templateIdx];
+                        r = getRandomInt(1, 6);
+                        g = getRandomInt(1, 6);
+                        probData = genFn(r, g);
+                    }
+
+                    rVal.value = r;
+                    gVal.value = g;
+
+                    if (probData) {
+                        currentProblem.value = {
+                            displayHtml: probData.displayHtml,
+                            correctAnswer: probData.eval,
+                            canonicalSub: probData.sub,
+                            canonicalSteps: probData.steps
+                        };
+                        inputSteps.value = new Array(probData.steps.length).fill('');
+                    }
+
+                    resetInputs();
+                }
+
+                function resetInputs() {
+                    inputR.value = null;
+                    inputG.value = null;
+                    inputSub.value = '';
+                    if (currentProblem.value) {
+                        inputSteps.value = new Array(currentProblem.value.canonicalSteps.length).fill('');
+                    }
+                    inputFinal.value = null;
+                    scratchpadText.value = '';
+                    errors.value = {};
+                    feedback.value = null;
+                }
+
+                function userRollDice() {
+                    if (currentPhase.value === 3) {
+                        rVal.value = getRandomInt(1, 6);
+                        gVal.value = getRandomInt(1, 6);
+                    } else {
+                        generateProblem();
+                    }
+                }
+
+                function normalizeMath(str) {
+                    if (!str) return '';
+                    return str.toString()
+                        .replace(/\s+/g, '')
+                        .replace(/[*xX×]/g, '·')
+                        .replace(/\\|\//g, '/')
+                        .replace(/\^2/g, '²')
+                        .replace(/(\d)(·)?(\()/g, '$1($3')                         .replace(/(\))(·)?(\()/g, '$1($3');
+                }
+
+                function parseMath(expr) {
+                    if (!expr) return NaN;
+                    let str = expr.replace(/\s+/g, '')
+                                  .replace(/·/g, '*')
+                                  .replace(/²/g, '^2')
+                                  .replace(/(\d)(\()/g, '$1*$2')                                   .replace(/(\))(\()/g, '$1*$2');
+
+                    let index = 0;
+
+                    function peek() { return str[index]; }
+
+                    function parsePrimary() {
+                        if (peek() === '(') {
+                            index++;
+                            let res = parseExpr();
+                            if (peek() === ')') index++;
+                            if (peek() === '^') {
+                                index++;
+                                if (str.substring(index, index + 1) === '2') {
+                                    index += 1;
+                                    res = Math.pow(res, 2);
+                                }
+                            }
+                            return res;
+                        }
+                        let numStr = '';
+                        while (index < str.length && (/[0-9.]/).test(peek())) {
+                            numStr += str[index++];
+                        }
+                        let res = parseFloat(numStr);
+                        if (peek() === '^') {
+                            index++;
+                            if (str.substring(index, index + 1) === '2') {
+                                index += 1;
+                                res = Math.pow(res, 2);
+                            }
+                        }
+                        return res;
+                    }
+
+                    function parseTerm() {
+                        let res = parsePrimary();
+                        while (index < str.length && (peek() === '*' || peek() === '/')) {
+                            let op = str[index++];
+                            let right = parsePrimary();
+                            if (op === '*') res *= right;
+                            if (op === '/') res /= right;
+                        }
+                        return res;
+                    }
+
+                    function parseExpr() {
+                        let res = parseTerm();
+                        while (index < str.length && (peek() === '+' || peek() === '-')) {
+                            let op = str[index++];
+                            let right = parseTerm();
+                            if (op === '+') res += right;
+                            if (op === '-') res -= right;
+                        }
+                        return res;
+                    }
+
+                    try {
+                        let val = parseExpr();
+                        return (isNaN(val) || index < str.length) ? NaN : val;
+                    } catch (e) {
+                        return NaN;
+                    }
+                }
+
+                function insertSymbol(symbol) {
+                    if (currentPhase.value === 2 && workspaceMode.value === 'scratchpad') {
+                        scratchpadText.value += symbol;
+                        nextTick(() => {
+                            const el = document.getElementById('scratchpad-area');
+                            if (el) el.focus();
+                        });
+                        return;
+                    }
+
+                    const targetId = activeInputId.value || 'input-sub';
+                    if (targetId === 'input-sub') {
+                        inputSub.value += symbol;
+                    } else if (targetId.startsWith('input-step-')) {
+                        const idx = parseInt(targetId.replace('input-step-', ''), 10);
+                        if (!isNaN(idx) && idx < inputSteps.value.length) {
+                            inputSteps.value[idx] += symbol;
+                        }
+                    }
+                    nextTick(() => {
+                        const el = document.getElementById(targetId);
+                        if (el) el.focus();
+                    });
+                }
+
+                function checkAnswer() {
+                    if (currentPhase.value === 3 || isQuestionPassed.value) return;
+                    errors.value = {};
+                    feedback.value = null;
+
+                    if (currentPhase.value === 1 || workspaceMode.value === 'guided') {
+                        // 1. Check dice inputs
+                        if (inputR.value !== rVal.value) {
+                            errors.value.r = true;
+                            triggerError("Kontrollera tärningsvärdet för r.");
+                            return;
+                        }
+                        if (inputG.value !== gVal.value) {
+                            errors.value.g = true;
+                            triggerError("Kontrollera tärningsvärdet för g.");
+                            return;
+                        }
+
+                        // 2. Check substituted expression
+                        const userSubVal = parseMath(inputSub.value);
+                        const targetSubVal = parseMath(currentProblem.value.canonicalSub);
+
+                        if (isNaN(userSubVal) || userSubVal !== targetSubVal) {
+                            errors.value.sub = true;
+                            triggerError("Ersatt uttryck: Kontrollera din insättning.");
+                            return;
+                        }
+
+                        // 3. Flexible Calculation Steps Validation
+                        for (let i = 0; i < currentProblem.value.canonicalSteps.length; i++) {
+                            const userStepStr = normalizeMath(inputSteps.value[i]);
+                            const targetStepStr = normalizeMath(currentProblem.value.canonicalSteps[i]);
+
+                            if (userStepStr !== targetStepStr) {
+                                const targetVal = parseMath(targetStepStr);
+                                const userVal = parseMath(userStepStr);
+
+                                if (isNaN(userVal) || userVal !== targetVal) {
+                                    errors.value['step_' + i] = true;
+                                    const label = currentProblem.value.canonicalSteps.length === 1 ? 'Visa beräkning' : `Steg ${i + 1}`;
+                                    triggerError(`${label}: Kontrollera din delberäkning.`);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Check Final Answer
+                    if (inputFinal.value === null || inputFinal.value !== currentProblem.value.correctAnswer) {
+                        errors.value.final = true;
+                        triggerError("Slutsvar: Det slutgiltiga svaret stämmer inte.");
+                        return;
+                    }
+
+                    // Success state
+                    isQuestionPassed.value = true;
+                    feedback.value = { type: 'success', msg: 'Rätt svar! Snyggt jobbat.' };
+                }
+
+                function nextQuestion() {
+                    if (!hasErrored.value) {
+                        streak.value++;
+                        currentQuestionIndex.value++;
+                    }
+
+                    if (streak.value >= currentPhaseMaxExercises.value && currentPhase.value === 1) {
+                        p2Unlocked.value = true;
+                        switchPhase(2);
+                        alert("Fantastiskt! Du har klarat Fas 1 och låst upp Fas 2!");
+                    } else if (streak.value >= currentPhaseMaxExercises.value && currentPhase.value === 2) {
+                        alert("Grattis! Du har klarat alla uppgifter i Fas 2!");
+                        generateProblem();
+                    } else {
+                        generateProblem();
+                    }
+                }
+
+                function triggerError(msg) {
+                    feedback.value = { type: 'error', msg };
+                    if (!hasErrored.value) {
+                        hasErrored.value = true;
+                    }
+                }
+
+                function switchPhase(phase) {
+                    if (phase === 2 && !p2Unlocked.value) return;
+                    currentPhase.value = phase;
+                    streak.value = 0;
+                    currentQuestionIndex.value = 0;
+                    workspaceMode.value = 'guided';
+                    if (phase !== 3) {
+                        generateProblem();
+                    }
+                }
+
+                function toggleTeacherMode() {
+                    teacherMode.value = !teacherMode.value;
+                }
+
+                onMounted(() => {
+                    window.addEventListener('keydown', (e) => {
+                        // Teacher Mode Toggle Shortcut (Shift + L)
+                        if (e.shiftKey && (e.key === 'L' || e.key === 'l') && !e.ctrlKey && !e.altKey) {
+                            e.preventDefault();
+                            toggleTeacherMode();
+                        }
+                    });
+                    generateProblem();
+                });
+
+                return {
+                    currentPhase,
+                    p2Unlocked,
+                    teacherMode,
+                    streak,
+                    workspaceMode,
+                    rVal,
+                    gVal,
+                    currentProblem,
+                    scratchpadText,
+                    activeInputId,
+                    inputR,
+                    inputG,
+                    inputSub,
+                    inputSteps,
+                    inputFinal,
+                    errors,
+                    feedback,
+                    isQuestionPassed,
+                    phasesMeta,
+                    currentPhaseMeta,
+                    currentPhaseMaxExercises,
+                    currentToolbarSymbols,
+                    isPipVisible,
+                    isPhaseUnlocked,
+                    getPhaseBtnClass,
+                    insertSymbol,
+                    userRollDice,
+                    checkAnswer,
+                    nextQuestion,
+                    resetInputs,
+                    switchPhase,
+                    toggleTeacherMode
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html><script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="79b3dd79-0231-4c65-9fdf-76c5b12c9f7e" data-app-host="app.netlify.com" data-account-tier="free"></script>
